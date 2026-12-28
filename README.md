@@ -68,4 +68,5 @@ Python, Streamlit, pandas, requests, [Open-Meteo API](https://open-meteo.com/en/
 
 ## Use of AI
 
-Claude (Anthropic) wrote this version of the code, the learning material, and this README, based on a HeatGuard practice module.
+Claude (Anthropic).
+
