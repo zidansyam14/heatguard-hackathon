@@ -1,8 +1,19 @@
+"""HeatGuard. Jalankan: streamlit run app.py
+
+app.py      alur aplikasi: form, session_state, cuaca
+logika.py   rumus bahaya kebakaran
+tampilan.py warna, HTML, peta, grafik
+"""
+from datetime import datetime, timedelta, timezone
+
 import pandas as pd
 import requests
 import streamlit as st
 
-from logika import WARNA, hitung_indeks, tentukan_status
+import tampilan as ui
+from logika import hitung_indeks, tentukan_status
+
+WIB = timezone(timedelta(hours=7))
 
 
 @st.cache_data(ttl=600)
@@ -20,57 +31,49 @@ def ambil_cuaca(lat, lon):
     return respons.json()["current"]
 
 
-def tampilkan_saran(status):
-    """Tampilkan status beserta apa yang harus dilakukan pengguna."""
-    if status == "EXTREME":
-        st.error("EXTREME: Do not light any fire. Follow BPBD updates and be ready to leave.")
-    elif status == "HIGH":
-        st.warning("HIGH: Avoid burning waste or land. Report any smoke you see.")
-    elif status == "MODERATE":
-        st.info("MODERATE: Be careful with fire and check the weather again later.")
-    else:
-        st.success("LOW: Fire is unlikely in this weather. Stay careful with fire.")
-
-
 st.set_page_config(page_title="HeatGuard", page_icon="🔥", layout="wide")
+ui.pasang_gaya()
 
-st.title("🔥 HeatGuard")
-st.write("Check fire-weather danger, report hot spots, and know what to do.")
+# Data awal, disiapkan hanya sekali
+if "laporan" not in st.session_state:
+    st.session_state.laporan = pd.DataFrame({
+        "Lokasi": ["Bogor Tengah", "Ciawi", "Tanah Sareal", "Megamendung"],
+        "lat": [-6.5971, -6.7123, -6.5412, -6.6500],
+        "lon": [106.8060, 106.8450, 106.7900, 106.9000],
+        "Suhu": [38.5, 36.2, 34.8, 39.1],
+        "Kelembapan": [40.0, 70.0, 65.0, 30.0],
+        "Sumber": ["Simulated"] * 4,
+        "Waktu": ["08:00", "08:15", "08:20", "08:25"],
+    })
 
-tab1, tab2, tab3 = st.tabs(["Map & Reports", "Calculator", "Emergency Guide"])
+# Tempat kosong untuk kepala halaman. Diisi nanti, setelah laporan baru tersimpan.
+tempat_kepala = st.container()
+tab1, tab2, tab3 = st.tabs(["Map & reports", "Risk calculator", "Emergency guide"])
 
 
 # ---------- TAB 1: PETA DAN LAPORAN ----------
 with tab1:
-    # 1. Siapkan data awal, hanya sekali
-    if "laporan" not in st.session_state:
-        st.session_state.laporan = pd.DataFrame({
-            "Lokasi": ["Bogor Tengah", "Ciawi", "Tanah Sareal", "Megamendung"],
-            "lat": [-6.5971, -6.7123, -6.5412, -6.6500],
-            "lon": [106.8060, 106.8450, 106.7900, 106.9000],
-            "Suhu": [38.5, 36.2, 34.8, 39.1],
-            "Kelembapan": [40.0, 70.0, 65.0, 30.0],
-            "Sumber": ["Simulated"] * 4,
-        })
+    # 1. Pesan tempat dulu. Kode form jalan lebih awal, tapi peta tetap tampil di kiri.
+    tempat_situasi = st.container()
+    with st.container(key="baris_peta"):
+        kiri, kanan = st.columns([2.15, 1], gap="medium")
 
-    # Kolom kiri dua kali lebih lebar daripada kolom kanan
-    kiri, kanan = st.columns([2, 1])
-
-    # 2. Form ditulis lebih dulu, supaya laporan baru tersimpan sebelum peta digambar
-    with kanan:
-        st.subheader("Report a hot spot")
+    # 2. Form laporan
+    with kanan, st.container(key="panel_form"):
         with st.form("form_laporan"):
-            nama = st.text_input("Location name", placeholder="Example: near the city forest")
-            lat_baru = st.number_input("Latitude", min_value=-90.0, max_value=90.0, value=-6.5950, format="%.4f")
-            lon_baru = st.number_input("Longitude", min_value=-180.0, max_value=180.0, value=106.8160, format="%.4f")
-            suhu_baru = st.number_input("Temperature at the location (°C)", min_value=15.0, max_value=55.0, value=35.0)
-            kelembapan_baru = st.number_input("Humidity at the location (%)", min_value=5.0, max_value=100.0, value=60.0)
-            kirim = st.form_submit_button("Submit report", type="primary")
+            st.subheader("Report a hot spot")
+            nama = st.text_input("Location name", placeholder="Near the city forest", max_chars=60)
+            k1, k2 = st.columns(2)
+            lat_baru = k1.number_input("Latitude", min_value=-90.0, max_value=90.0, value=-6.5950, step=0.01, format="%.4f")
+            lon_baru = k2.number_input("Longitude", min_value=-180.0, max_value=180.0, value=106.8160, step=0.01, format="%.4f")
+            suhu_baru = st.slider("Estimated temperature (°C)", 15.0, 55.0, 35.0, 0.5, format="%.1f")
+            kelembapan_baru = st.slider("Estimated humidity (%)", 5.0, 100.0, 60.0, 1.0, format="%.0f")
+            kirim = st.form_submit_button("Submit report", type="primary", width="stretch")
 
         # 3. Simpan laporan baru
         if kirim:
             if nama.strip() == "":
-                st.error("Location name is required.")
+                st.error("Enter a location name, then submit again.")
             else:
                 baris_baru = pd.DataFrame({
                     "Lokasi": [nama.strip()],
@@ -79,96 +82,95 @@ with tab1:
                     "Suhu": [suhu_baru],
                     "Kelembapan": [kelembapan_baru],
                     "Sumber": ["User report"],
+                    "Waktu": [datetime.now(WIB).strftime("%H:%M")],
                 })
                 st.session_state.laporan = pd.concat(
                     [st.session_state.laporan, baris_baru], ignore_index=True
                 )
-                st.success(f"Report for {nama.strip()} added.")
+                status_baru = tentukan_status(hitung_indeks(suhu_baru, kelembapan_baru))
+                st.success(f"Report added to the map. Risk level: {status_baru}.")
 
-    # 4. Ambil data terbaru, lalu hitung status dan warnanya
+    # 4. Ambil data terbaru, lalu hitung indeks dan statusnya
     data = st.session_state.laporan.copy()
+    data["Indeks"] = [hitung_indeks(s, k) for s, k in zip(data["Suhu"], data["Kelembapan"])]
+    data["Status"] = [tentukan_status(i) for i in data["Indeks"]]
 
-    daftar_status = []
-    daftar_warna = []
-    for i in range(len(data)):
-        indeks_lokasi = hitung_indeks(data["Suhu"][i], data["Kelembapan"][i])
-        status_lokasi = tentukan_status(indeks_lokasi)
-        daftar_status.append(status_lokasi)
-        daftar_warna.append(WARNA[status_lokasi])
+    # 5. Isi tempat yang tadi dipesan
+    with tempat_situasi:
+        ui.situasi(data.loc[data["Indeks"].idxmin()])   # indeks terkecil = paling berbahaya
+    with kiri, st.container(key="bingkai_peta"):
+        ui.peta(data)
 
-    data["Status"] = daftar_status
-    data["Warna"] = daftar_warna
+    # 6. Perbandingan suhu dan arti tiap kelas
+    st.space("small")
+    with st.container(key="baris_banding"):
+        kolom_grafik, kolom_kelas = st.columns([1.5, 1], gap="large")
+    with kolom_grafik:
+        st.subheader("Temperature by location")
+        st.caption("Bar color is the risk level. It also depends on humidity, so the hottest place is not always the most dangerous.")
+        ui.grafik_suhu(data)
+    with kolom_kelas:
+        st.subheader("Risk levels")
+        st.caption("Based on the Ångström index. Lower means more dangerous.")
+        ui.tangga_kelas(data)
 
-    # 5. Gambar peta di kolom kiri
-    with kiri:
-        st.subheader("Fire danger map")
-        # Kalau semua titik berdekatan, pakai zoom 10. Kalau berjauhan, biarkan Streamlit memilih.
-        jarak_lat = data["lat"].max() - data["lat"].min()
-        jarak_lon = data["lon"].max() - data["lon"].min()
-        zoom = 10 if max(jarak_lat, jarak_lon) < 0.3 else None
-        st.map(data, latitude="lat", longitude="lon", color="Warna", size=500, zoom=zoom)
-        st.caption("Red = EXTREME, orange = HIGH, blue = MODERATE, green = LOW. "
-                   "The four starting locations use simulated data.")
+    st.subheader("Monitoring data")
+    ui.tabel_laporan(data)
 
-    # 6. Tabel dan grafik
-    st.subheader("All reports")
-    st.dataframe(
-        data[["Lokasi", "Suhu", "Kelembapan", "Status", "Sumber"]].rename(columns={
-            "Lokasi": "Location",
-            "Suhu": "Temperature (°C)",
-            "Kelembapan": "Humidity (%)",
-            "Status": "Risk level",
-            "Sumber": "Source",
-        }),
-        hide_index=True,
-    )
-
-    st.subheader("Temperature by location")
-    st.bar_chart(data, x="Lokasi", y="Suhu", x_label="Location", y_label="Temperature (°C)")
+with tempat_kepala:
+    simulasi = int((data["Sumber"] == "Simulated").sum())
+    ui.kepala(simulasi, len(data) - simulasi)
 
 
 # ---------- TAB 2: KALKULATOR ----------
 with tab2:
-    st.subheader("Fire danger calculator")
-
     # 1. Nilai awal
     if "suhu" not in st.session_state:
         st.session_state.suhu = 35.0
         st.session_state.kelembapan = 35.0
+        st.session_state.cuaca = None   # hasil Open-Meteo terakhir
 
-    # 2. Tombol: SIMPAN cuaca ke ingatan
-    if st.button("Get current Bogor weather"):
-        try:
-            cuaca = ambil_cuaca(-6.5971, 106.8060)
-            st.session_state.suhu = float(cuaca["temperature_2m"])
-            st.session_state.kelembapan = float(cuaca["relative_humidity_2m"])
-            st.success(f"Open-Meteo weather model data, {cuaca['time']} WIB")
-        except requests.RequestException:
-            st.error("Could not get the weather. Check your internet or enter the values yourself.")
+    with st.container(key="baris_hitung"):
+        kiri, kanan = st.columns([1, 1.6], gap="large")
 
-    # 3. Kotak input: BACA dari ingatan
-    suhu = st.number_input("Air temperature (°C)", min_value=15.0, max_value=55.0, key="suhu")
-    kelembapan = st.number_input("Humidity (%)", min_value=5.0, max_value=100.0, key="kelembapan")
+    with kiri:
+        with st.container(key="panel_input"):
+            st.subheader("Weather conditions")
 
-    # 4. Hitung dan tampilkan
+            # 2. Tombol: SIMPAN cuaca ke ingatan
+            if st.button("Get current Bogor weather", width="stretch"):
+                try:
+                    cuaca = ambil_cuaca(-6.5971, 106.8060)
+                    st.session_state.suhu = float(cuaca["temperature_2m"])
+                    st.session_state.kelembapan = float(cuaca["relative_humidity_2m"])
+                    st.session_state.cuaca = cuaca
+                except requests.RequestException:
+                    st.error("Could not get the weather. Check your internet connection, or set the values yourself.")
+
+            # 3. Kontrol: BACA dari ingatan
+            suhu = st.slider("Air temperature (°C)", 15.0, 55.0, step=0.1, format="%.1f", key="suhu")
+            kelembapan = st.slider("Relative humidity (%)", 5.0, 100.0, step=1.0, format="%.0f", key="kelembapan")
+
+            # 4. Begitu nilainya digeser, datanya bukan lagi data Open-Meteo
+            cuaca = st.session_state.cuaca
+            masih_asli = (cuaca is not None and suhu == cuaca["temperature_2m"]
+                          and kelembapan == cuaca["relative_humidity_2m"])
+            ui.asal_nilai(cuaca["time"] if masih_asli else None)
+
+    # 5. Hitung dan tampilkan
     indeks = hitung_indeks(suhu, kelembapan)
-    st.metric("Ångström index", f"{indeks:.2f}")
-    st.caption("Lower index = higher fire danger. Wind is not included.")
-    tampilkan_saran(tentukan_status(indeks))
+    with kanan:
+        ui.papan_bahaya(indeks, tentukan_status(indeks))
+        ui.rincian_hitungan(suhu, kelembapan, indeks)
 
 
 # ---------- TAB 3: PANDUAN DARURAT ----------
 with tab3:
-    st.subheader("During extreme heat")
-    st.markdown("""
-- Drink water regularly. Do not wait until you feel thirsty.
-- Avoid heavy outdoor activity between 11:00 and 15:00.
-- Confusion, fainting, or a very hot body are warning signs. Get medical help and cool the person down.
-""")
-
-    st.subheader("During a fire or heavy smoke")
-    st.markdown("""
-- Move away from the fire and follow evacuation orders from BPBD (the local disaster agency).
-- If there is only smoke and no evacuation order, stay indoors and close the windows.
-- Wear a well-fitted N95 mask. A wet cloth does not filter fine smoke particles well.
-""")
+    ui.nomor_darurat()
+    st.caption("If 112 does not connect, call 113 or your local BPBD.")
+    with st.container(key="baris_panduan"):
+        kiri, kanan = st.columns([1.45, 1], gap="large")
+    with kiri:
+        ui.panduan_api()
+    with kanan:
+        ui.panduan_panas()

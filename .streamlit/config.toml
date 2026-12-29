@@ -1,2 +1,37 @@
+[server]
+enableStaticServing = true   # supaya font di folder static/ bisa dimuat tanpa internet
+
 [theme]
-primaryColor = "#D84315"
+base = "dark"
+primaryColor = "#F07428"
+backgroundColor = "#0F1A16"
+secondaryBackgroundColor = "#1B2C25"
+textColor = "#E9E0CB"
+borderColor = "#33483E"
+linkColor = "#F6A56F"
+redColor = "#DB3B2B"
+orangeColor = "#F07428"
+yellowColor = "#EBCB5E"
+greenColor = "#83B07E"
+font = "Atkinson Hyperlegible Next, sans-serif"
+headingFont = "National Park, sans-serif"
+codeFont = "Atkinson Hyperlegible Mono, monospace"
+headingFontWeights = [800, 700, 700]
+baseRadius = "4px"
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#1B2C25"
+
+[[theme.fontFaces]]
+family = "National Park"
+url = "app/static/national-park.woff2"
+weight = "200 800"
+
+[[theme.fontFaces]]
+family = "Atkinson Hyperlegible Next"
+url = "app/static/atkinson-next.woff2"
+weight = "200 800"
+
+[[theme.fontFaces]]
+family = "Atkinson Hyperlegible Mono"
+url = "app/static/atkinson-mono.woff2"
+weight = "200 800"

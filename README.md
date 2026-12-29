@@ -5,7 +5,9 @@ It shows fire-weather danger on a map, accepts hot spot reports, and explains wh
 
 Made as practice for the Genius Olympiad coding final (theme: Extreme Heat & Wildfires).
 
-![Calculator tab](docs/calculator.png)
+![Map and reports tab](docs/map.png)
+
+![Risk calculator tab](docs/calculator.png)
 
 ## Features
 
@@ -36,6 +38,10 @@ python3 -m venv .venv
 | File | Purpose |
 | --- | --- |
 | `app.py` | The app: layout, form, map, weather |
+| `tampilan.py` | The look: map, chart, danger dial, guide |
+| `assets/gaya.css` | All CSS, with the color variables at the top |
+| `static/` | Fonts, stored locally so they load without internet |
+| `docs/DESIGN.md` | Design system, UI changes, notes for the backend |
 | `logika.py` | The calculation, with no interface code |
 | `belajar.py` | Interactive learning page (Indonesian) |
 | `BELAJAR.md` | Study guide (Indonesian) |
@@ -64,7 +70,9 @@ Formula and thresholds: [Semenova, Geophysica 60(1), 2025](https://www.geophysic
 
 ## Tech stack
 
-Python, Streamlit, pandas, requests, [Open-Meteo API](https://open-meteo.com/en/docs).
+Python, Streamlit (1.52 or newer), pandas, requests, [Open-Meteo API](https://open-meteo.com/en/docs).
+
+Map tiles: OpenStreetMap contributors and CARTO. Fonts: National Park and Atkinson Hyperlegible, both under the SIL Open Font License (license files in `static/`).
 
 ## Use of AI
 

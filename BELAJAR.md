@@ -16,20 +16,20 @@ Ada empat tab: fungsi, if/elif, for, dan session_state. **Tebak dulu, baru geser
 | Yang kamu lihat | Kode yang membuatnya | File |
 | --- | --- | --- |
 | Tiga tab | `st.tabs([...])` | `app.py` |
-| Peta di kiri, form di kanan | `st.columns([2, 1])` | `app.py` |
-| Warna titik | `WARNA[status_lokasi]` | `logika.py`, dipakai di `app.py` |
+| Peta di kiri, form di kanan | `st.columns([2.15, 1])` | `app.py` |
+| Warna titik | `KELAS[status]["warna"]` | `tampilan.py` |
 | Angka indeks | `hitung_indeks(...)` | `logika.py` |
 | Kata EXTREME, HIGH, dan lainnya | `tentukan_status(...)` | `logika.py` |
-| Kotak saran berwarna | `tampilkan_saran(...)` | `app.py` |
+| Papan jarum dan sarannya | `papan_bahaya(...)` dan `SARAN` | `tampilan.py` |
 | Cuaca Bogor | `ambil_cuaca(...)` | `app.py` |
-| Grafik batang | `st.bar_chart(...)` | `app.py` |
+| Grafik batang | `grafik_suhu(...)`, memakai `st.altair_chart` | `tampilan.py` |
 
 ## Yang baru dibanding kodemu
 
 - **`logika.py` dipisah dari `app.py`.** Hitungan bisa dites tanpa membuka aplikasi, dan bisa dipakai juga oleh `belajar.py`.
 - **`from logika import hitung_indeks`** mengambil fungsi dari file lain.
 - **`st.columns`** membagi layar. Kode form ditulis sebelum peta, tapi peta tetap tampil di kiri.
-- **`WARNA`** adalah dictionary. `WARNA["HIGH"]` menghasilkan kode warna oranye.
+- **`KELAS`** adalah dictionary berisi dictionary. `KELAS["HIGH"]["warna"]` menghasilkan kode warna oranye.
 - **`assert`** di `tes_logika.py` berarti "ini harus benar". Kalau salah, program berhenti.
 - **`indeks < 2` menjadi `indeks <= 2`.** Sumber yang dipakai di README memasukkan angka 2 tepat ke kelas paling berbahaya.
 
