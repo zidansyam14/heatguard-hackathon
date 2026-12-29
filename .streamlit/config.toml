@@ -1,14 +1,17 @@
 [server]
 enableStaticServing = true   # supaya font di folder static/ bisa dimuat tanpa internet
 
+[client]
+toolbarMode = "minimal"     # tombol Deploy menimpa isi halaman saat digulir
+
 [theme]
 base = "dark"
-primaryColor = "#F07428"
+primaryColor = "#E9E0CB"      # kontrol berwarna pasir. Oranye hanya untuk risiko HIGH
 backgroundColor = "#0F1A16"
 secondaryBackgroundColor = "#1B2C25"
 textColor = "#E9E0CB"
 borderColor = "#33483E"
-linkColor = "#F6A56F"
+linkColor = "#E9E0CB"
 redColor = "#DB3B2B"
 orangeColor = "#F07428"
 yellowColor = "#EBCB5E"

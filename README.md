@@ -11,7 +11,7 @@ Made as practice for the Genius Olympiad coding final (theme: Extreme Heat & Wil
 
 ## Features
 
-- **Map & Reports:** colored danger map, report form, table, and temperature chart
+- **Map & Reports:** danger map, report form, a chart that explains each risk level, temperature chart, and table
 - **Calculator:** Ångström fire danger index, with current Bogor weather from Open-Meteo
 - **Emergency Guide:** short steps for extreme heat, fire, and smoke
 

@@ -46,8 +46,7 @@ if "laporan" not in st.session_state:
         "Waktu": ["08:00", "08:15", "08:20", "08:25"],
     })
 
-# Tempat kosong untuk kepala halaman. Diisi nanti, setelah laporan baru tersimpan.
-tempat_kepala = st.container()
+ui.kepala()
 tab1, tab2, tab3 = st.tabs(["Map & reports", "Risk calculator", "Emergency guide"])
 
 
@@ -64,16 +63,19 @@ with tab1:
             st.subheader("Report a hot spot")
             nama = st.text_input("Location name", placeholder="Near the city forest", max_chars=60)
             k1, k2 = st.columns(2)
-            lat_baru = k1.number_input("Latitude", min_value=-90.0, max_value=90.0, value=-6.5950, step=0.01, format="%.4f")
+            lat_baru = k1.number_input("Latitude", min_value=-90.0, max_value=90.0, value=-6.5950, step=0.01, format="%.4f",
+                                      help="In Google Maps, press and hold a spot (right-click on a computer) to see its coordinates.")
             lon_baru = k2.number_input("Longitude", min_value=-180.0, max_value=180.0, value=106.8160, step=0.01, format="%.4f")
             suhu_baru = st.slider("Estimated temperature (°C)", 15.0, 55.0, 35.0, 0.5, format="%.1f")
             kelembapan_baru = st.slider("Estimated humidity (%)", 5.0, 100.0, 60.0, 1.0, format="%.0f")
+            tempat_pesan = st.container()   # hasil muncul tepat di atas tombol, tempat mata pengguna berada
             kirim = st.form_submit_button("Submit report", type="primary", width="stretch")
 
         # 3. Simpan laporan baru
+        baru_masuk = False
         if kirim:
             if nama.strip() == "":
-                st.error("Enter a location name, then submit again.")
+                tempat_pesan.error("Enter a location name, then submit again.")
             else:
                 baris_baru = pd.DataFrame({
                     "Lokasi": [nama.strip()],
@@ -87,8 +89,7 @@ with tab1:
                 st.session_state.laporan = pd.concat(
                     [st.session_state.laporan, baris_baru], ignore_index=True
                 )
-                status_baru = tentukan_status(hitung_indeks(suhu_baru, kelembapan_baru))
-                st.success(f"Report added to the map. Risk level: {status_baru}.")
+                baru_masuk = True
 
     # 4. Ambil data terbaru, lalu hitung indeks dan statusnya
     data = st.session_state.laporan.copy()
@@ -99,27 +100,26 @@ with tab1:
     with tempat_situasi:
         ui.situasi(data.loc[data["Indeks"].idxmin()])   # indeks terkecil = paling berbahaya
     with kiri, st.container(key="bingkai_peta"):
-        ui.peta(data)
+        ui.peta(data, baru_masuk)
+    if baru_masuk:
+        with tempat_pesan:
+            ui.laporan_masuk(data)
 
-    # 6. Perbandingan suhu dan arti tiap kelas
+    # 6. Kenapa risikonya begitu, dan perbandingan suhu
     st.space("small")
     with st.container(key="baris_banding"):
-        kolom_grafik, kolom_kelas = st.columns([1.5, 1], gap="large")
-    with kolom_grafik:
+        kolom_risiko, kolom_suhu = st.columns([1.45, 1], gap="large")
+    with kolom_risiko:
+        st.subheader("Why each place has its risk level")
+        st.caption("Heat and dry air together push a place toward EXTREME. Heat alone is not enough.")
+        ui.grafik_risiko(data)
+    with kolom_suhu:
         st.subheader("Temperature by location")
-        st.caption("Bar color is the risk level. It also depends on humidity, so the hottest place is not always the most dangerous.")
+        st.caption("Estimated or simulated air temperature, hottest first.")
         ui.grafik_suhu(data)
-    with kolom_kelas:
-        st.subheader("Risk levels")
-        st.caption("Based on the Ångström index. Lower means more dangerous.")
-        ui.tangga_kelas(data)
 
     st.subheader("Monitoring data")
     ui.tabel_laporan(data)
-
-with tempat_kepala:
-    simulasi = int((data["Sumber"] == "Simulated").sum())
-    ui.kepala(simulasi, len(data) - simulasi)
 
 
 # ---------- TAB 2: KALKULATOR ----------
@@ -140,7 +140,8 @@ with tab2:
             # 2. Tombol: SIMPAN cuaca ke ingatan
             if st.button("Get current Bogor weather", width="stretch"):
                 try:
-                    cuaca = ambil_cuaca(-6.5971, 106.8060)
+                    with st.spinner("Asking Open-Meteo..."):
+                        cuaca = ambil_cuaca(-6.5971, 106.8060)
                     st.session_state.suhu = float(cuaca["temperature_2m"])
                     st.session_state.kelembapan = float(cuaca["relative_humidity_2m"])
                     st.session_state.cuaca = cuaca
@@ -159,9 +160,10 @@ with tab2:
 
     # 5. Hitung dan tampilkan
     indeks = hitung_indeks(suhu, kelembapan)
+    with kiri:
+        ui.rincian_hitungan(suhu, kelembapan, indeks)
     with kanan:
         ui.papan_bahaya(indeks, tentukan_status(indeks))
-        ui.rincian_hitungan(suhu, kelembapan, indeks)
 
 
 # ---------- TAB 3: PANDUAN DARURAT ----------

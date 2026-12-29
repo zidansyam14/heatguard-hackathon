@@ -23,6 +23,7 @@ Ada empat tab: fungsi, if/elif, for, dan session_state. **Tebak dulu, baru geser
 | Papan jarum dan sarannya | `papan_bahaya(...)` dan `SARAN` | `tampilan.py` |
 | Cuaca Bogor | `ambil_cuaca(...)` | `app.py` |
 | Grafik batang | `grafik_suhu(...)`, memakai `st.altair_chart` | `tampilan.py` |
+| Grafik berwarna suhu dan kelembapan | `grafik_risiko(...)` | `tampilan.py` |
 
 ## Yang baru dibanding kodemu
 

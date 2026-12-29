@@ -1,6 +1,9 @@
 """Wajah HeatGuard: warna, HTML, peta, dan grafik. Tidak ada rumus bahaya di sini.
 
-Hitungan ada di logika.py. File ini hanya menerima angka jadi, lalu menggambarnya.
+Rumusnya ada di logika.py. File ini memakainya hanya untuk menggambar batas kelas di grafik.
+
+Aturan warna: hijau, kuning, oranye, dan merah hanya untuk tingkat bahaya.
+Tombol, tab, slider, dan batang suhu memakai warna netral.
 """
 import base64
 import html
@@ -12,15 +15,16 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
+from logika import hitung_indeks, tentukan_status
+
 FOLDER = Path(__file__).parent / "assets"
 
-# Urutan dari paling berbahaya. Batasnya hanya untuk ditulis di layar:
-# yang menentukan status tetap tentukan_status() di logika.py.
+# Urutan dari paling berbahaya. Yang menentukan status adalah tentukan_status() di logika.py.
 KELAS = {
-    "EXTREME": {"warna": "#DB3B2B", "batas": "2.0 or less"},
-    "HIGH": {"warna": "#F07428", "batas": "above 2.0, up to 2.5"},
-    "MODERATE": {"warna": "#EBCB5E", "batas": "above 2.5, up to 4.0"},
-    "LOW": {"warna": "#83B07E", "batas": "above 4.0"},
+    "EXTREME": {"warna": "#DB3B2B"},
+    "HIGH": {"warna": "#F07428"},
+    "MODERATE": {"warna": "#EBCB5E"},
+    "LOW": {"warna": "#83B07E"},
 }
 
 SARAN = {
@@ -40,6 +44,10 @@ def _gambar(isi):
     st.markdown("".join(baris.strip() + " " for baris in isi.splitlines()), unsafe_allow_html=True)
 
 
+def _pendek(nama):
+    return nama if len(nama) <= 24 else nama[:23] + "…"
+
+
 def _sumber(teks):
     return "Citizen report" if teks == "User report" else teks
 
@@ -51,22 +59,17 @@ def pasang_gaya():
     st.html(f"<style>:root{{--kontur:url('data:image/svg+xml;base64,{kontur}')}}\n{css}</style>")
 
 
-def kepala(jumlah_simulasi, jumlah_warga):
-    laporan = "report" if jumlah_warga == 1 else "reports"
-    _gambar(f"""
-<header class="hg hg-head">
-  <div class="hg-brand">
-    <svg viewBox="0 0 60 34" aria-hidden="true">
-      <path d="M3 31A27 27 0 0 1 11 12" stroke="#83B07E" stroke-width="6" fill="none"/>
-      <path d="M13.500 9.500A27 27 0 0 1 29 4" stroke="#EBCB5E" stroke-width="6" fill="none"/>
-      <path d="M32 4A27 27 0 0 1 47 9.500" stroke="#F07428" stroke-width="6" fill="none"/>
-      <path d="M49.500 12A27 27 0 0 1 57 31" stroke="#DB3B2B" stroke-width="6" fill="none"/>
-      <path d="M27 31L46 16L32.500 33Z" fill="#E9E0CB"/>
-    </svg>
-    <div><b>HeatGuard</b><span>Extreme heat and wildfire early warning</span></div>
-  </div>
-  <p class="hg-state"><strong>{jumlah_simulasi} simulated readings</strong><br>
-  {jumlah_warga} citizen {laporan} in this session</p>
+def kepala():
+    _gambar("""
+<header class="hg hg-brand">
+  <svg viewBox="0 0 60 34" aria-hidden="true">
+    <path d="M3 31A27 27 0 0 1 11 12" stroke="#83B07E" stroke-width="6" fill="none"/>
+    <path d="M13.500 9.500A27 27 0 0 1 29 4" stroke="#EBCB5E" stroke-width="6" fill="none"/>
+    <path d="M32 4A27 27 0 0 1 47 9.500" stroke="#F07428" stroke-width="6" fill="none"/>
+    <path d="M49.500 12A27 27 0 0 1 57 31" stroke="#DB3B2B" stroke-width="6" fill="none"/>
+    <path d="M27 31L46 16L32.500 33Z" fill="#E9E0CB"/>
+  </svg>
+  <b>HeatGuard</b><span>Extreme heat and wildfire early warning</span>
 </header>""")
 
 
@@ -75,10 +78,12 @@ def situasi(teratas):
     """Satu kalimat besar: titik mana yang paling berbahaya."""
     status = teratas["Status"]
     asal = "Simulated reading" if teratas["Sumber"] == "Simulated" else "Citizen report"
+    # Cahaya di sudut kanan atas halaman memakai warna bahaya tertinggi saat ini
+    st.html(f"<style>:root{{--tingkat:{KELAS[status]['warna']}}}</style>")
     st.html(f"""
-<section class="hg hg-now">
+<section class="hg hg-now" id="hotspot-map">
   <div>
-    <h2>{html.escape(teratas["Lokasi"])} has the highest fire danger on the map</h2>
+    <h2>{html.escape(teratas["Lokasi"])} has the highest fire danger</h2>
     <p><span class="hg-tag"><i class="hg-dot" style="--c:{KELAS[status]["warna"]}"></i>{status}</span>
     &nbsp; {asal}, {teratas["Waktu"]} WIB</p>
   </div>
@@ -94,12 +99,16 @@ def _rgb(kode):
     return [int(kode[i:i + 2], 16) for i in (1, 3, 5)]
 
 
-def peta(data):
-    """Peta titik bahaya. Garis lintang/bujur ikut digambar, jadi tetap terbaca saat internet mati."""
+def peta(data, baru_masuk=False):
+    """Peta titik bahaya. Garis lintang/bujur ikut digambar, jadi tetap terbaca saat internet mati.
+
+    baru_masuk=True menandai baris terakhir sebagai laporan yang baru saja dikirim.
+    """
+    terakhir = len(data) - 1 if baru_masuk else None
     titik = pd.DataFrame({
         "lat": data["lat"],
         "lon": data["lon"],
-        "nama": [n if len(n) <= 24 else n[:23] + "…" for n in data["Lokasi"]],
+        "nama": [("New: " if i == terakhir else "") + _pendek(n) for i, n in enumerate(data["Lokasi"])],
         "aman": data["Lokasi"].map(html.escape),
         "status": data["Status"],
         "rincian": [f"Index {i:.2f}, {s:.1f} °C, {k:.0f}% humidity"
@@ -143,6 +152,11 @@ def peta(data):
                   font_family=pdk.types.String("Atkinson Hyperlegible Next, sans-serif"),
                   font_weight=600, character_set=pdk.types.String("auto")),
     ]
+    if baru_masuk:   # lingkaran besar di sekitar laporan yang baru masuk
+        lapisan.insert(3, pdk.Layer(
+            "ScatterplotLayer", titik.tail(1), get_position="[lon, lat]", filled=False, stroked=True,
+            get_line_color=[233, 224, 203], line_width_min_pixels=2,
+            get_radius=17, radius_units=pdk.types.String("pixels")))
     st.pydeck_chart(pdk.Deck(
         layers=lapisan,
         initial_view_state=pdk.ViewState(latitude=tengah_lat, longitude=tengah_lon, zoom=zoom),
@@ -152,53 +166,126 @@ def peta(data):
             "style": {"backgroundColor": "#E9E0CB", "color": "#17231D", "borderRadius": "4px",
                       "fontSize": "14px", "lineHeight": "1.5"},
         },
-    ), height=530)
+    ), height=480)
 
     isi = "".join(f'<span><i class="hg-dot" style="--c:{k["warna"]}"></i>{nama}</span>'
                   for nama, k in KELAS.items())
-    st.html(f'<div class="hg hg-legend">{isi}<span><i class="hg-dot ring"></i>Citizen report</span></div>')
+    simulasi = int((data["Sumber"] == "Simulated").sum())
+    warga = len(data) - simulasi
+    st.html(f"""<div class="hg hg-legend">{isi}<span><i class="hg-dot ring"></i>Citizen report</span>
+    <p>{simulasi} simulated, {warga} from citizens</p></div>""")
 
 
-def tangga_kelas(data):
-    """Empat kelas bahaya, batasnya, dan lokasi yang ada di dalamnya."""
-    baris = ""
-    for nama, k in KELAS.items():
-        lokasi = data.loc[data["Status"] == nama, "Lokasi"].tolist()
-        teks = ", ".join(html.escape(x) for x in lokasi[:4]) or "No locations"
-        if len(lokasi) > 4:
-            teks += f" and {len(lokasi) - 4} more"
-        baris += (f'<li><i style="--c:{k["warna"]}"></i><b>{nama}</b>'
-                  f'<span class="num">{k["batas"]}</span><small>{teks}</small></li>')
-    st.html(f'<div class="hg"><ul class="hg-ladder">{baris}</ul></div>')
+def laporan_masuk(data):
+    """Konfirmasi setelah kirim: nama, status, dan posisinya dibanding lokasi lain."""
+    baru = data.iloc[-1]
+    peringkat = int((data["Indeks"] < baru["Indeks"]).sum()) + 1
+    st.html(f"""
+<div class="hg hg-sent" role="status">
+  <p><strong>{html.escape(baru["Lokasi"])}</strong> is on the map.</p>
+  <p><span class="hg-tag"><i class="hg-dot" style="--c:{KELAS[baru["Status"]]["warna"]}"></i>{baru["Status"]}</span>,
+  number {peringkat} of {len(data)} by danger.</p>
+  <a href="#hotspot-map">See it on the map</a>
+</div>""")
+
+
+@st.cache_data
+def _wilayah_kelas(suhu_min, suhu_maks):
+    """Di suhu tertentu, dari kelembapan berapa sampai berapa tiap kelas berlaku?
+
+    Jawabannya ditanyakan ke logika.py, bukan ditulis ulang di sini. Kalau rumus
+    atau batasnya diubah di sana, gambar ini ikut berubah.
+    """
+    baris = []
+    for n in range(21):
+        suhu = suhu_min + n * (suhu_maks - suhu_min) / 20
+        kelas = [tentukan_status(hitung_indeks(suhu, h / 10)) for h in range(1001)]
+        bawah = 0.0
+        for nama in KELAS:   # udara makin lembap: EXTREME, HIGH, MODERATE, LOW
+            atas = bawah + kelas.count(nama) / 10
+            baris.append({"Suhu": suhu, "Bawah": bawah, "Atas": min(atas, 100), "Status": nama})
+            bawah = atas
+    return pd.DataFrame(baris)
+
+
+def _pilih_label(data):
+    """Beri nama pada titik, mulai dari yang paling berbahaya. Lewati yang akan bertumpuk."""
+    dipakai, label = [], {}
+    for i, b in data.sort_values("Indeks").iterrows():
+        bebas = all(abs(b["Kelembapan"] - h) > 4.5 or abs(b["Suhu"] - s) > 5 for s, h in dipakai)
+        if bebas:
+            dipakai.append((b["Suhu"], b["Kelembapan"]))
+        label[i] = _pendek(b["Lokasi"]) if bebas else ""
+    return [label[i] for i in data.index]
+
+
+def grafik_risiko(data):
+    """Suhu lawan kelembapan. Warna latar adalah kelas bahaya di kombinasi itu."""
+    suhu_min, suhu_maks = min(28.0, data["Suhu"].min() - 2), max(44.0, data["Suhu"].max() + 3)
+    wilayah = _wilayah_kelas(suhu_min, suhu_maks)
+    skala = alt.Scale(domain=list(KELAS), range=[k["warna"] for k in KELAS.values()])
+    sumbu = {"labelFontSize": 14, "titleFontSize": 14, "titleFontWeight": "normal",
+             "grid": False, "domain": False, "ticks": False}
+    x = alt.X("Suhu:Q", title="Temperature (°C)", axis=alt.Axis(tickMinStep=5, **sumbu),
+              scale=alt.Scale(domain=[suhu_min, suhu_maks], nice=False, zero=False))
+    y = {"title": "Humidity (%)", "scale": alt.Scale(domain=[0, 100]),
+         "axis": alt.Axis(values=[0, 20, 40, 60, 80, 100], **sumbu)}
+
+    latar = alt.Chart(wilayah).mark_area(opacity=0.3).encode(
+        x=x, y=alt.Y("Bawah:Q", **y), y2="Atas:Q", color=alt.Color("Status:N", scale=skala, legend=None))
+    batas = alt.Chart(wilayah[wilayah["Bawah"] > 0]).mark_line(color="#0F1A16", strokeWidth=2, clip=True).encode(
+        x=x, y=alt.Y("Bawah:Q", **y), detail="Status:N")
+
+    kiri = wilayah[wilayah["Suhu"] == suhu_min].copy()
+    kiri["Tengah"] = (kiri["Bawah"] + kiri["Atas"]) / 2
+    nama_kelas = alt.Chart(kiri).mark_text(align="left", dx=12, fontSize=14, fontWeight=700, color="#E9E0CB").encode(
+        x=x, y=alt.Y("Tengah:Q", **y), text="Status:N")
+
+    titik = data[["Lokasi", "Suhu", "Kelembapan", "Indeks", "Status", "Sumber"]].copy()
+    titik["Label"] = _pilih_label(titik)
+    titik["Tepi"] = ["#0F1A16" if s == "Simulated" else "#E9E0CB" for s in titik["Sumber"]]
+    dasar = alt.Chart(titik).encode(x=x, y=alt.Y("Kelembapan:Q", **y))
+    bulat = dasar.mark_circle(size=230, opacity=1, strokeWidth=2.5).encode(
+        color=alt.Color("Status:N", scale=skala, legend=None),
+        stroke=alt.Stroke("Tepi:N", scale=None),
+        tooltip=[alt.Tooltip("Lokasi:N", title="Location"), alt.Tooltip("Status:N", title="Risk level"),
+                 alt.Tooltip("Indeks:Q", title="Danger index", format=".2f"),
+                 alt.Tooltip("Suhu:Q", title="Temperature (°C)", format=".1f"),
+                 alt.Tooltip("Kelembapan:Q", title="Humidity (%)", format=".0f")])
+    # Titik di sisi kanan diberi nama di sebelah kirinya, supaya nama tidak terpotong tepi grafik
+    huruf = {"fontSize": 14, "fontWeight": 600, "color": "#E9E0CB"}
+    tengah = suhu_min + 0.6 * (suhu_maks - suhu_min)
+    nama_kanan = dasar.transform_filter(alt.datum.Suhu <= tengah).mark_text(align="left", dx=14, **huruf).encode(text="Label:N")
+    nama_kiri = dasar.transform_filter(alt.datum.Suhu > tengah).mark_text(align="right", dx=-14, **huruf).encode(text="Label:N")
+    st.altair_chart((latar + batas + nama_kelas + bulat + nama_kanan + nama_kiri).properties(height=380))
 
 
 def grafik_suhu(data):
     """Batang mendatar: suhu tiap lokasi, dari yang terpanas."""
-    tabel = data[["Lokasi", "Suhu", "Kelembapan", "Status"]].copy()
+    tabel = data[["Lokasi", "Suhu"]].copy()
     # Nama kembar diberi nomor, supaya batangnya tidak ditumpuk jadi satu
     urutan = tabel.groupby("Lokasi").cumcount()
     tabel["Nama"] = [n if u == 0 else f"{n} ({u + 1})" for n, u in zip(tabel["Lokasi"], urutan)]
     tabel = tabel.nlargest(12, "Suhu")
 
     dasar = alt.Chart(tabel).encode(
-        y=alt.Y("Nama:N", sort=None, title=None, axis=alt.Axis(labelLimit=170, labelFontSize=14, ticks=False, domain=False, labelPadding=10)),
+        y=alt.Y("Nama:N", sort=None, title=None,
+                axis=alt.Axis(labelLimit=150, labelFontSize=14, ticks=False, domain=False, labelPadding=10)),
         x=alt.X("Suhu:Q", title="Temperature (°C)", scale=alt.Scale(domain=[0, 60]),
-                axis=alt.Axis(values=[0, 10, 20, 30, 40, 50, 60], labelFontSize=13, titleFontSize=13, titleFontWeight="normal", gridColor="#24362E", domain=False, ticks=False)),
+                axis=alt.Axis(values=[0, 20, 40, 60], labelFontSize=14, titleFontSize=14, titleFontWeight="normal",
+                              gridColor="#24362E", domain=False, ticks=False)),
         tooltip=[alt.Tooltip("Lokasi:N", title="Location"),
-                 alt.Tooltip("Suhu:Q", title="Temperature (°C)", format=".1f"),
-                 alt.Tooltip("Kelembapan:Q", title="Humidity (%)", format=".0f"),
-                 alt.Tooltip("Status:N", title="Risk level")],
+                 alt.Tooltip("Suhu:Q", title="Temperature (°C)", format=".1f")],
     )
-    batang = dasar.mark_bar(size=22, cornerRadiusEnd=4).encode(
-        color=alt.Color("Status:N", legend=None,
-                        scale=alt.Scale(domain=list(KELAS), range=[k["warna"] for k in KELAS.values()])))
+    # Satu warna netral: grafik ini tentang suhu, bukan tentang kelas bahaya
+    batang = dasar.mark_bar(size=22, cornerRadiusEnd=4, color="#A9B7AB")
     angka = dasar.mark_text(align="left", dx=8, fontSize=14, font="Atkinson Hyperlegible Mono",
                             color="#E9E0CB").encode(text=alt.Text("Suhu:Q", format=".1f"))
-    st.altair_chart((batang + angka).properties(height=70 + 46 * len(tabel)))
+    st.altair_chart((batang + angka).properties(height=max(380, 70 + 40 * len(tabel))))
 
 
 def tabel_laporan(data):
-    tabel = data.iloc[::-1][["Waktu", "Lokasi", "Suhu", "Kelembapan", "Indeks", "Status", "lat", "lon", "Sumber"]]
+    tabel = data.iloc[::-1][["Lokasi", "Status", "Indeks", "Suhu", "Kelembapan", "Waktu", "Sumber", "lat", "lon"]]
     tabel["Sumber"] = tabel["Sumber"].map(_sumber)
     tabel = tabel.rename(columns={
         "Waktu": "Timestamp", "Lokasi": "Location", "Suhu": "Temperature (°C)",
@@ -210,6 +297,7 @@ def tabel_laporan(data):
         subset=["Risk level"],
     )
     st.dataframe(gaya, hide_index=True, column_config={
+        "Location": st.column_config.TextColumn(pinned=True),
         "Temperature (°C)": st.column_config.NumberColumn(format="%.1f"),
         "Humidity (%)": st.column_config.NumberColumn(format="%.0f"),
         "Danger index": st.column_config.NumberColumn(format="%.2f", help="Lower index means higher fire danger."),
@@ -276,8 +364,8 @@ def rincian_hitungan(suhu, kelembapan, indeks):
     st.html(f"""
 <div class="hg hg-sum">
   <p class="num">{kelembapan:.1f} / 20 + (27 − {suhu:.1f}) / 10 = {indeks:.2f}</p>
-  <p>Humidity divided by 20, plus 27 minus temperature divided by 10. A lower index means higher danger.
-  Wind is not part of this index, which was designed for readings taken at 13:00.</p>
+  <p>That is humidity / 20 + (27 − temperature) / 10. A lower index means higher danger.
+  Wind is not included. The index was designed for readings taken at 13:00.</p>
 </div>""")
 
 
@@ -285,11 +373,11 @@ def asal_nilai(waktu):
     """Jujur soal data: nilai dari model cuaca, atau diatur sendiri oleh pengguna."""
     if waktu:
         isi = f"<strong>Open-Meteo weather model</strong>, Bogor, {html.escape(waktu.replace('T', ' '))} WIB"
-        warna = "var(--low)"
+        titik = '<i class="hg-dot" style="--c:var(--sand)"></i>'
     else:
         isi = "<strong>Manual values.</strong> Not live weather."
-        warna = "var(--muted)"
-    st.html(f'<p class="hg hg-source"><i class="hg-dot" style="--c:{warna}"></i><span>{isi}</span></p>')
+        titik = '<i class="hg-dot ring"></i>'
+    st.html(f'<p class="hg hg-source">{titik}<span>{isi}</span></p>')
 
 
 # ---------- TAB 3 ----------
@@ -332,7 +420,7 @@ def panduan_api():
 def panduan_panas():
     jam = ""
     for j in range(24):
-        kelas = "peak" if 11 <= j < 15 else ("warm" if j in (10, 15) else "")
+        kelas = "peak" if 11 <= j < 15 else ""
         jam += f'<i class="{kelas}"></i>'
     st.html(f"""
 <article class="hg hg-heat">
